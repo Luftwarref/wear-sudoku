@@ -6,7 +6,7 @@
     <application
         android:allowBackup="true"
         android:icon="@drawable/ic_launcher"
-        android:label="Судоку 9×9"
+        android:label="Судоку"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.DeviceDefault">
 

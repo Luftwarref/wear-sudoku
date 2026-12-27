@@ -1,14 +1,18 @@
 package com.example.wearsudoku
 
+import android.app.Activity
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -21,23 +25,19 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Backspace
-import androidx.compose.material.icons.automirrored.rounded.Undo
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.EmojiEvents
-import androidx.compose.material.icons.rounded.Menu
-import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -47,6 +47,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -54,14 +56,16 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.rotary.onRotaryScrollEvent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
@@ -75,29 +79,83 @@ import androidx.wear.compose.material.MaterialTheme
 import androidx.wear.compose.material.Text
 import kotlinx.coroutines.delay
 
-private object SudokuColors {
-    val Background = Color(0xFF000000)
-    val SurfaceCard = Color(0xFF12161C)
-    val SurfaceButton = Color(0xFF1B222C)
-    val SurfaceButtonActive = Color(0xFF213C59)
-    val CardBorder = Color(0xFF2C3542)
+private data class SudokuPalette(
+    val outerBg: Color,
+    val cellBgLight: Color,
+    val cellBgAltBox: Color,
+    val peerHighlight: Color,
+    val sameDigitHighlight: Color,
+    val selectedCell: Color,
+    val selectedBorder: Color,
+    val conflictBg: Color,
+    val thinGridLine: Color,
+    val thickGridLine: Color,
+    val givenText: Color,
+    val playerText: Color,
+    val conflictText: Color,
+    val noteText: Color,
+    val chromeSurface: Color,
+    val chromeActive: Color,
+    val chromeBorder: Color,
+    val chromeAccent: Color,
+    val chromeText: Color,
+    val chromeMuted: Color,
+    val dangerRed: Color,
+    val gold: Color,
+    val emerald: Color
+)
 
-    val ThinGridLine = Color(0xFF262A30)
-    val ThickGridLine = Color(0xFF5D6875)
+private val WhiteBoardPalette = SudokuPalette(
+    outerBg = Color(0xFF000000),
+    cellBgLight = Color(0xFFFFFFFF),
+    cellBgAltBox = Color(0xFFF1F5F9),
+    peerHighlight = Color(0xFFE0F2FE),
+    sameDigitHighlight = Color(0xFFBAE6FD),
+    selectedCell = Color(0xFF93C5FD),
+    selectedBorder = Color(0xFF1D4ED8),
+    conflictBg = Color(0xFFFEE2E2),
+    thinGridLine = Color(0xFFCBD5E1),
+    thickGridLine = Color(0xFF334155),
+    givenText = Color(0xFF0F172A),
+    playerText = Color(0xFF1D4ED8),
+    conflictText = Color(0xFFDC2626),
+    noteText = Color(0xFF64748B),
+    chromeSurface = Color(0xFF171C24),
+    chromeActive = Color(0xFF1D4ED8),
+    chromeBorder = Color(0xFF2D3748),
+    chromeAccent = Color(0xFF60A5FA),
+    chromeText = Color(0xFFF8FAFC),
+    chromeMuted = Color(0xFF94A3B8),
+    dangerRed = Color(0xFFF87171),
+    gold = Color(0xFFFBBF24),
+    emerald = Color(0xFF34D399)
+)
 
-    val PeerHighlight = Color(0xFF131A22)
-    val SameDigitHighlight = Color(0xFF1D3147)
-    val SelectedCell = Color(0xFF254160)
-    val SelectedBorder = Color(0xFF7AB8FF)
-    val ConflictBg = Color(0xFF2E1418)
-
-    val GivenText = Color(0xFFE8EAED)
-    val PlayerText = Color(0xFF7AB8FF)
-    val ConflictText = Color(0xFFFF6B6B)
-    val NoteText = Color(0xFF8C97A6)
-    val MutedText = Color(0xFF9AA4B2)
-    val AccentGold = Color(0xFFFFD166)
-}
+private val AmoledDarkPalette = SudokuPalette(
+    outerBg = Color(0xFF000000),
+    cellBgLight = Color(0xFF05070A),
+    cellBgAltBox = Color(0xFF0E131B),
+    peerHighlight = Color(0xFF15202E),
+    sameDigitHighlight = Color(0xFF1F3854),
+    selectedCell = Color(0xFF27496D),
+    selectedBorder = Color(0xFF7AB8FF),
+    conflictBg = Color(0xFF331419),
+    thinGridLine = Color(0xFF252C36),
+    thickGridLine = Color(0xFF64748B),
+    givenText = Color(0xFFE8EAED),
+    playerText = Color(0xFF7AB8FF),
+    conflictText = Color(0xFFFF6B6B),
+    noteText = Color(0xFF8C97A6),
+    chromeSurface = Color(0xFF161B22),
+    chromeActive = Color(0xFF214266),
+    chromeBorder = Color(0xFF2C3542),
+    chromeAccent = Color(0xFF7AB8FF),
+    chromeText = Color(0xFFE8EAED),
+    chromeMuted = Color(0xFF94A3B8),
+    dangerRed = Color(0xFFFF6B6B),
+    gold = Color(0xFFFFD166),
+    emerald = Color(0xFF34D399)
+)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -114,6 +172,7 @@ class MainActivity : ComponentActivity() {
 fun SudokuWearApp() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val haptic = LocalHapticFeedback.current
     val controller = remember {
         SudokuController(
             storage = SudokuStorage(context),
@@ -143,9 +202,33 @@ fun SudokuWearApp() {
     }
 
     val state = controller.uiState
+    val palette = if (state.boardTheme == BoardTheme.WHITE) WhiteBoardPalette else AmoledDarkPalette
 
-    LaunchedEffect(isForeground, state.isWon, state.isGenerating, state.isMenuOpen) {
-        while (isForeground && !state.isWon && !state.isGenerating && !state.isMenuOpen) {
+    // Не гасить экран часов во время активной партии
+    DisposableEffect(state.keepScreenOn, isForeground, state.isWon, state.isGameOver, state.isMenuOpen) {
+        val window = (context as? Activity)?.window
+        val shouldKeepAwake = state.keepScreenOn && isForeground && !state.isWon && !state.isGameOver && !state.isMenuOpen
+        if (shouldKeepAwake) {
+            window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+        onDispose {
+            window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
+
+    val focusRequester = remember { FocusRequester() }
+    var rotaryAccumulator by remember { mutableFloatStateOf(0f) }
+
+    LaunchedEffect(state.isMenuOpen, state.isWon, state.isGameOver) {
+        if (!state.isMenuOpen && !state.isWon && !state.isGameOver) {
+            focusRequester.requestFocus()
+        }
+    }
+
+    LaunchedEffect(isForeground, state.isWon, state.isGameOver, state.isGenerating, state.isMenuOpen) {
+        while (isForeground && !state.isWon && !state.isGameOver && !state.isGenerating && !state.isMenuOpen) {
             delay(1000L)
             controller.tickTimer()
         }
@@ -154,41 +237,70 @@ fun SudokuWearApp() {
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .background(SudokuColors.Background)
+            .background(palette.outerBg)
+            .focusRequester(focusRequester)
+            .onRotaryScrollEvent { event ->
+                rotaryAccumulator += event.verticalScrollPixels
+                val threshold = 48f
+                if (rotaryAccumulator >= threshold) {
+                    rotaryAccumulator = 0f
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    controller.stepActiveDigit(+1)
+                } else if (rotaryAccumulator <= -threshold) {
+                    rotaryAccumulator = 0f
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    controller.stepActiveDigit(-1)
+                }
+                true
+            }
+            .focusable()
     ) {
-        val screenDiameter = min(maxWidth, maxHeight)
-        val boardSize = screenDiameter * 0.675f
-        val arcHeight = (screenDiameter - boardSize) / 2f
+        val d = min(maxWidth, maxHeight)
+        val boardSize = d * 0.565f
+        val boardOffsetY = -d * 0.052f
+        val topBarOffsetY = -d * 0.392f
+        val row1OffsetY = d * 0.286f
+        val row2OffsetY = d * 0.386f
+        val digitBtnWidth = d * 0.098f
+        val digitBtnHeight = d * 0.088f
+        val maxDigit = state.gridMode.size
 
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .height(arcHeight)
-                .fillMaxWidth(),
-            contentAlignment = Alignment.Center
-        ) {
-            TopArcBar(
-                elapsedSeconds = state.elapsedSeconds,
-                onMenuClick = controller::openMenu
-            )
-        }
-
+        // 1. Верхняя дуга: Undo | Таймер + Жизни + Меню | Заметки
         Box(
             modifier = Modifier
                 .align(Alignment.Center)
+                .offset(y = topBarOffsetY),
+            contentAlignment = Alignment.Center
+        ) {
+            TopArcBar(
+                state = state,
+                palette = palette,
+                buttonSize = d * 0.096f,
+                onUndoClick = controller::undo,
+                onMenuClick = controller::openMenu,
+                onNotesToggle = controller::toggleNotesMode
+            )
+        }
+
+        // 2. Поле (9×9 или 6×6)
+        Box(
+            modifier = Modifier
+                .align(Alignment.Center)
+                .offset(y = boardOffsetY)
                 .size(boardSize),
             contentAlignment = Alignment.Center
         ) {
             if (state.isGenerating) {
                 CircularProgressIndicator(
-                    modifier = Modifier.size(28.dp),
-                    indicatorColor = SudokuColors.PlayerText,
-                    trackColor = SudokuColors.ThinGridLine,
+                    modifier = Modifier.size(26.dp),
+                    indicatorColor = palette.chromeAccent,
+                    trackColor = palette.chromeBorder,
                     strokeWidth = 2.5.dp
                 )
             } else {
                 SudokuBoard(
                     state = state,
+                    palette = palette,
                     modifier = Modifier.fillMaxSize(),
                     onCellHover = controller::hoverCell,
                     onCellRelease = controller::releaseOnCell
@@ -196,44 +308,102 @@ fun SudokuWearApp() {
             }
         }
 
-        Box(
+        // 3. Нижняя постоянная панель цифр со счётчиком оставшихся копий
+        Row(
             modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .height(arcHeight)
-                .fillMaxWidth(),
-            contentAlignment = Alignment.Center
+                .align(Alignment.Center)
+                .offset(y = row1OffsetY),
+            horizontalArrangement = Arrangement.spacedBy(d * 0.011f),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            BottomArcBar(
-                canUndo = state.canUndo && !state.isWon && !state.isGenerating,
-                isNotesMode = state.isNotesMode,
-                onUndoClick = controller::undo,
-                onNotesToggle = controller::toggleNotesMode
+            for (digit in 1..6) {
+                val remaining = (maxDigit - state.digitCounts.getOrElse(digit) { 0 }).coerceAtLeast(0)
+                DigitKeyButton(
+                    digit = digit,
+                    remaining = remaining,
+                    isActive = state.activeDigit == digit && !state.isEraseBrush,
+                    isCompleted = digit in state.completedDigits,
+                    isNotesMode = state.isNotesMode,
+                    palette = palette,
+                    width = digitBtnWidth,
+                    height = digitBtnHeight,
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        controller.onDigitButtonClick(digit)
+                    }
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier
+                .align(Alignment.Center)
+                .offset(y = row2OffsetY),
+            horizontalArrangement = Arrangement.spacedBy(d * 0.013f),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (state.gridMode == GridMode.CLASSIC_9X9) {
+                for (digit in 7..9) {
+                    val remaining = (maxDigit - state.digitCounts.getOrElse(digit) { 0 }).coerceAtLeast(0)
+                    DigitKeyButton(
+                        digit = digit,
+                        remaining = remaining,
+                        isActive = state.activeDigit == digit && !state.isEraseBrush,
+                        isCompleted = digit in state.completedDigits,
+                        isNotesMode = state.isNotesMode,
+                        palette = palette,
+                        width = digitBtnWidth,
+                        height = digitBtnHeight,
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            controller.onDigitButtonClick(digit)
+                        }
+                    )
+                }
+            }
+            EraseKeyButton(
+                isActive = state.isEraseBrush,
+                palette = palette,
+                width = if (state.gridMode == GridMode.MINI_6X6) digitBtnWidth * 2.2f else digitBtnWidth,
+                height = digitBtnHeight,
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    controller.onEraseButtonClick()
+                }
             )
         }
 
-        if (state.isPickerOpen && !state.isWon && !state.isMenuOpen) {
-            NumberPickerOverlay(
-                isNotesMode = state.isNotesMode,
-                digitCounts = state.digitCounts,
-                onDigitClick = controller::inputDigit,
-                onToggleNotes = controller::toggleNotesMode,
-                onEraseClick = controller::eraseSelectedCell,
-                onCloseClick = controller::closePicker
-            )
-        }
-
+        // 4. Меню
         if (state.isMenuOpen) {
             MenuOverlay(
-                currentDifficulty = state.difficulty,
-                onSelectDifficulty = controller::startNewGame,
+                state = state,
+                palette = palette,
+                onStartDaily = controller::startDailyPuzzle,
+                onSelectDifficulty = { diff -> controller.startNewGame(diff, state.gridMode) },
+                onSwitchGridMode = { mode -> controller.startNewGame(state.difficulty, mode) },
+                onToggleLives = controller::toggleLivesMode,
+                onToggleTheme = controller::toggleTheme,
+                onToggleKeepAwake = controller::toggleKeepScreenOn,
+                onAutoNotes = controller::fillAutoNotes,
+                onHintClick = controller::applyHint,
                 onClose = controller::closeMenu
             )
         }
 
+        // 5. Экран поражения (при 3 ошибках в режиме с жизнями)
+        if (state.isGameOver && !state.isMenuOpen) {
+            GameOverOverlay(
+                palette = palette,
+                onContinueNoLives = controller::continueWithoutLives,
+                onNewGameClick = controller::openMenu
+            )
+        }
+
+        // 6. Экран победы
         if (state.isWon && !state.isMenuOpen) {
             VictoryOverlay(
-                elapsedSeconds = state.elapsedSeconds,
-                difficulty = state.difficulty,
+                state = state,
+                palette = palette,
                 onNewGameClick = controller::openMenu
             )
         }
@@ -242,92 +412,236 @@ fun SudokuWearApp() {
 
 @Composable
 private fun TopArcBar(
-    elapsedSeconds: Long,
-    onMenuClick: () -> Unit
-) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier.padding(top = 4.dp)
-    ) {
-        Text(
-            text = formatTime(elapsedSeconds),
-            color = SudokuColors.MutedText,
-            style = TextStyle(
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Medium,
-                fontFeatureSettings = "tnum"
-            )
-        )
-        CompactArcIconButton(
-            icon = Icons.Rounded.Menu,
-            contentDescription = "Меню",
-            active = false,
-            enabled = true,
-            onClick = onMenuClick
-        )
-    }
-}
-
-@Composable
-private fun BottomArcBar(
-    canUndo: Boolean,
-    isNotesMode: Boolean,
+    state: GameUiState,
+    palette: SudokuPalette,
+    buttonSize: Dp,
     onUndoClick: () -> Unit,
+    onMenuClick: () -> Unit,
     onNotesToggle: () -> Unit
 ) {
+    val hover = state.hoveredCell
+    if (hover != null) {
+        val idx = hover.index(state.gridMode.size)
+        val hoverText = when {
+            state.givens[idx] != 0 -> "Цифра ${state.givens[idx]}"
+            state.isEraseBrush -> "Стереть"
+            state.activeDigit != null && state.isNotesMode -> "Заметка ${state.activeDigit}"
+            state.activeDigit != null && state.values[idx] == state.activeDigit -> "Убрать ${state.activeDigit}"
+            state.activeDigit != null -> "Ставим ${state.activeDigit}"
+            else -> "Клетка ${hover.row + 1}:${hover.col + 1}"
+        }
+        Box(
+            modifier = Modifier
+                .height(buttonSize)
+                .clip(RoundedCornerShape(50))
+                .background(palette.chromeSurface)
+                .border(1.dp, palette.chromeAccent, RoundedCornerShape(50))
+                .padding(horizontal = 10.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = hoverText,
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = palette.chromeText
+            )
+        }
+        return
+    }
+
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        modifier = Modifier.padding(bottom = 4.dp)
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
     ) {
-        CompactArcIconButton(
-            icon = Icons.AutoMirrored.Rounded.Undo,
+        RoundIconButton(
+            iconRes = R.drawable.ic_undo,
             contentDescription = "Отменить ход",
+            size = buttonSize,
             active = false,
-            enabled = canUndo,
+            enabled = state.canUndo && !state.isWon && !state.isGameOver && !state.isGenerating,
+            palette = palette,
             onClick = onUndoClick
         )
-        CompactArcIconButton(
-            icon = Icons.Rounded.Edit,
+
+        // Капсула: таймер + (сердечки жизней) + иконка меню
+        Column(
+            modifier = Modifier
+                .height(buttonSize)
+                .clip(RoundedCornerShape(50))
+                .background(palette.chromeSurface)
+                .border(0.9.dp, palette.chromeBorder, RoundedCornerShape(50))
+                .clickable(onClick = onMenuClick)
+                .padding(horizontal = 7.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Text(
+                    text = formatTime(state.elapsedSeconds),
+                    color = palette.chromeText,
+                    style = TextStyle(
+                        fontSize = if (state.isLivesMode) 9.sp else 10.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        fontFeatureSettings = "tnum"
+                    )
+                )
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_menu),
+                    contentDescription = "Меню",
+                    tint = palette.chromeMuted,
+                    modifier = Modifier.size(9.5.dp)
+                )
+            }
+            if (state.isLivesMode) {
+                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    val livesLeft = (state.maxMistakes - state.mistakes).coerceAtLeast(0)
+                    for (i in 0 until state.maxMistakes) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_heart),
+                            contentDescription = null,
+                            tint = if (i < livesLeft) palette.dangerRed else palette.chromeMuted.copy(alpha = 0.25f),
+                            modifier = Modifier.size(6.5.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        RoundIconButton(
+            iconRes = R.drawable.ic_notes,
             contentDescription = "Заметки",
-            active = isNotesMode,
-            enabled = true,
+            size = buttonSize,
+            active = state.isNotesMode,
+            enabled = !state.isWon && !state.isGameOver && !state.isGenerating,
+            palette = palette,
             onClick = onNotesToggle
         )
     }
 }
 
 @Composable
-private fun CompactArcIconButton(
-    icon: ImageVector,
+private fun RoundIconButton(
+    @DrawableRes iconRes: Int,
     contentDescription: String,
+    size: Dp,
     active: Boolean,
     enabled: Boolean,
+    palette: SudokuPalette,
     onClick: () -> Unit
 ) {
-    val bgColor = if (active) SudokuColors.SurfaceButtonActive else SudokuColors.SurfaceButton
-    val iconColor = when {
-        !enabled -> SudokuColors.MutedText.copy(alpha = 0.3f)
-        active -> SudokuColors.PlayerText
-        else -> SudokuColors.GivenText
+    val bgColor = if (active) palette.chromeActive else palette.chromeSurface
+    val borderColor = if (active) palette.chromeAccent else palette.chromeBorder
+    val tint = when {
+        !enabled -> palette.chromeMuted.copy(alpha = 0.3f)
+        active -> Color.White
+        else -> palette.chromeText
     }
-    val borderColor = if (active) SudokuColors.PlayerText else SudokuColors.CardBorder
-
     Box(
         modifier = Modifier
-            .size(26.dp)
+            .size(size)
             .clip(CircleShape)
             .background(bgColor)
-            .border(1.dp, borderColor, CircleShape)
+            .border(0.9.dp, borderColor, CircleShape)
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Icon(
-            imageVector = icon,
+            painter = painterResource(id = iconRes),
             contentDescription = contentDescription,
-            tint = iconColor,
-            modifier = Modifier.size(14.dp)
+            tint = tint,
+            modifier = Modifier.size(size * 0.54f)
+        )
+    }
+}
+
+@Composable
+private fun DigitKeyButton(
+    digit: Int,
+    remaining: Int,
+    isActive: Boolean,
+    isCompleted: Boolean,
+    isNotesMode: Boolean,
+    palette: SudokuPalette,
+    width: Dp,
+    height: Dp,
+    onClick: () -> Unit
+) {
+    val bgColor = if (isActive) palette.chromeActive else palette.chromeSurface
+    val borderColor = if (isActive) palette.chromeAccent else palette.chromeBorder
+    val textColor = when {
+        isActive -> Color.White
+        isNotesMode -> palette.chromeMuted
+        else -> palette.chromeText
+    }
+
+    Box(
+        modifier = Modifier
+            .width(width)
+            .height(height)
+            .alpha(if (isCompleted && !isActive) 0.26f else 1f)
+            .clip(RoundedCornerShape(7.dp))
+            .background(bgColor)
+            .border(
+                width = if (isActive) 1.3.dp else 0.8.dp,
+                color = borderColor,
+                shape = RoundedCornerShape(7.dp)
+            )
+            .clickable(onClick = onClick)
+    ) {
+        Text(
+            text = digit.toString(),
+            fontSize = if (isNotesMode) 10.5.sp else 12.sp,
+            fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
+            color = textColor,
+            modifier = Modifier.align(Alignment.Center)
+        )
+        if (!isCompleted && remaining > 0) {
+            Text(
+                text = remaining.toString(),
+                fontSize = 6.5.sp,
+                fontWeight = FontWeight.Medium,
+                color = if (isActive) Color.White.copy(alpha = 0.8f) else palette.chromeMuted,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 1.dp, end = 2.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun EraseKeyButton(
+    isActive: Boolean,
+    palette: SudokuPalette,
+    width: Dp,
+    height: Dp,
+    onClick: () -> Unit
+) {
+    val bgColor = if (isActive) palette.dangerRed.copy(alpha = 0.25f) else palette.chromeSurface
+    val borderColor = if (isActive) palette.dangerRed else palette.chromeBorder
+
+    Box(
+        modifier = Modifier
+            .width(width)
+            .height(height)
+            .clip(RoundedCornerShape(7.dp))
+            .background(bgColor)
+            .border(
+                width = if (isActive) 1.3.dp else 0.8.dp,
+                color = borderColor,
+                shape = RoundedCornerShape(7.dp)
+            )
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            painter = painterResource(id = R.drawable.ic_backspace),
+            contentDescription = "Стереть",
+            tint = palette.dangerRed,
+            modifier = Modifier.size(12.dp)
         )
     }
 }
@@ -335,6 +649,7 @@ private fun CompactArcIconButton(
 @Composable
 private fun SudokuBoard(
     state: GameUiState,
+    palette: SudokuPalette,
     modifier: Modifier = Modifier,
     onCellHover: (CellPos?) -> Unit,
     onCellRelease: (CellPos) -> Unit
@@ -342,177 +657,182 @@ private fun SudokuBoard(
     val haptic = LocalHapticFeedback.current
     val latestOnHover by rememberUpdatedState(onCellHover)
     val latestOnRelease by rememberUpdatedState(onCellRelease)
+    val latestGridSize by rememberUpdatedState(state.gridMode.size)
 
     val givenPaint = remember {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             textAlign = Paint.Align.CENTER
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            color = SudokuColors.GivenText.toArgb()
         }
     }
     val playerPaint = remember {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             textAlign = Paint.Align.CENTER
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
-            color = SudokuColors.PlayerText.toArgb()
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
     }
     val conflictPaint = remember {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             textAlign = Paint.Align.CENTER
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            color = SudokuColors.ConflictText.toArgb()
         }
     }
     val notePaint = remember {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             textAlign = Paint.Align.CENTER
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
-            color = SudokuColors.NoteText.toArgb()
         }
     }
 
     Canvas(
-        modifier = modifier.pointerInput(Unit) {
-            awaitEachGesture {
-                val down = awaitFirstDown(requireUnconsumed = false)
-                down.consume()
+        modifier = modifier
+            .clip(RoundedCornerShape(4.dp))
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    down.consume()
 
-                var lastCell: CellPos? = offsetToCellClamped(down.position, size)
-                var cancelled = false
-                latestOnHover(lastCell)
+                    val n = latestGridSize
+                    var lastCell: CellPos? = offsetToCellClamped(down.position, size, n)
+                    var cancelled = false
+                    latestOnHover(lastCell)
 
-                while (true) {
-                    val event = awaitPointerEvent()
-                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                    if (!change.pressed) {
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) {
+                            change.consume()
+                            break
+                        }
                         change.consume()
-                        break
-                    }
-                    change.consume()
 
-                    val pos = change.position
-                    val cancelMargin = 24.dp.toPx()
-                    val isFarOutside = pos.x < -cancelMargin ||
-                        pos.y < -cancelMargin ||
-                        pos.x > size.width + cancelMargin ||
-                        pos.y > size.height + cancelMargin
+                        val pos = change.position
+                        val cancelMargin = 20.dp.toPx()
+                        val isFarOutside = pos.x < -cancelMargin ||
+                            pos.y < -cancelMargin ||
+                            pos.x > size.width + cancelMargin ||
+                            pos.y > size.height + cancelMargin
 
-                    if (isFarOutside) {
-                        if (!cancelled) {
-                            cancelled = true
-                            lastCell = null
-                            latestOnHover(null)
+                        if (isFarOutside) {
+                            if (!cancelled) {
+                                cancelled = true
+                                lastCell = null
+                                latestOnHover(null)
+                            }
+                        } else {
+                            cancelled = false
+                            val hovered = offsetToCellClamped(pos, size, latestGridSize)
+                            if (hovered != lastCell) {
+                                lastCell = hovered
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                latestOnHover(hovered)
+                            }
                         }
+                    }
+
+                    val target = lastCell
+                    if (!cancelled && target != null) {
+                        latestOnRelease(target)
                     } else {
-                        cancelled = false
-                        val hovered = offsetToCellClamped(pos, size)
-                        if (hovered != lastCell) {
-                            lastCell = hovered
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            latestOnHover(hovered)
-                        }
+                        latestOnHover(null)
                     }
-                }
-
-                val target = lastCell
-                if (!cancelled && target != null) {
-                    latestOnRelease(target)
                 }
             }
-        }
     ) {
+        val mode = state.gridMode
+        val n = mode.size
         val boardPx = size.minDimension
-        val cellPx = boardPx / 9f
-        val selected = state.selectedCell
-        val selectedDigit = selected?.let { state.values[it.index] } ?: 0
+        val cellPx = boardPx / n.toFloat()
+        val focusCell = state.hoveredCell ?: state.selectedCell
+        val highlightDigit = state.activeDigit
+            ?: focusCell?.let { state.values.getOrNull(it.index(n)) }?.takeIf { it in 1..n }
 
-        for (r in 0 until 9) {
-            for (c in 0 until 9) {
-                val idx = r * 9 + c
-                val value = state.values[idx]
-                val isSelected = selected != null && selected.row == r && selected.col == c
-                val isConflict = idx in state.conflicts
-                val isSameDigit = selectedDigit in 1..9 && value == selectedDigit && !isSelected
-                val isPeer = selected != null && !isSelected && (
-                    selected.row == r ||
-                        selected.col == c ||
-                        selected.box == (r / 3) * 3 + (c / 3)
+        // 1. Фон клеток (белые квадраты + шахматная тонировка блоков)
+        for (r in 0 until n) {
+            for (c in 0 until n) {
+                val idx = r * n + c
+                val value = state.values.getOrElse(idx) { 0 }
+                val isAltBox = ((r / mode.boxRows) + (c / mode.boxCols)) % 2 == 1
+                val isFocused = focusCell != null && focusCell.row == r && focusCell.col == c
+                val isBad = idx in state.conflicts || idx in state.wrongCells
+                val isSameDigit = highlightDigit != null && value == highlightDigit && !isFocused
+                val isPeer = focusCell != null && !isFocused && (
+                    focusCell.row == r ||
+                        focusCell.col == c ||
+                        mode.boxIndex(focusCell.row, focusCell.col) == mode.boxIndex(r, c)
                     )
 
                 val fillColor = when {
-                    isSelected -> SudokuColors.SelectedCell
-                    isConflict -> SudokuColors.ConflictBg
-                    isSameDigit -> SudokuColors.SameDigitHighlight
-                    isPeer -> SudokuColors.PeerHighlight
-                    else -> null
+                    isFocused -> palette.selectedCell
+                    isBad -> palette.conflictBg
+                    isSameDigit -> palette.sameDigitHighlight
+                    isPeer -> palette.peerHighlight
+                    isAltBox -> palette.cellBgAltBox
+                    else -> palette.cellBgLight
                 }
 
-                if (fillColor != null) {
-                    drawRect(
-                        color = fillColor,
-                        topLeft = Offset(c * cellPx, r * cellPx),
-                        size = Size(cellPx, cellPx)
-                    )
-                }
+                drawRect(
+                    color = fillColor,
+                    topLeft = Offset(c * cellPx, r * cellPx),
+                    size = Size(cellPx, cellPx)
+                )
             }
         }
 
-        val thinStroke = 0.7.dp.toPx()
+        // 2. Линии сетки (тонкие внутри блоков, жирные между блоками)
+        val thinStroke = 0.65.dp.toPx()
         val thickStroke = 1.4.dp.toPx()
 
-        for (i in 1 until 9) {
-            if (i % 3 == 0) continue
+        for (i in 1 until n) {
             val pos = i * cellPx
-            drawLine(
-                color = SudokuColors.ThinGridLine,
-                start = Offset(pos, 0f),
-                end = Offset(pos, boardPx),
-                strokeWidth = thinStroke
-            )
-            drawLine(
-                color = SudokuColors.ThinGridLine,
-                start = Offset(0f, pos),
-                end = Offset(boardPx, pos),
-                strokeWidth = thinStroke
-            )
+            // Вертикальные линии (граница блока каждые boxCols)
+            if (i % mode.boxCols != 0) {
+                drawLine(palette.thinGridLine, Offset(pos, 0f), Offset(pos, boardPx), thinStroke)
+            }
+            // Горизонтальные линии (граница блока каждые boxRows)
+            if (i % mode.boxRows != 0) {
+                drawLine(palette.thinGridLine, Offset(0f, pos), Offset(boardPx, pos), thinStroke)
+            }
         }
 
-        for (i in 3..6 step 3) {
+        for (i in 1 until n) {
             val pos = i * cellPx
-            drawLine(
-                color = SudokuColors.ThickGridLine,
-                start = Offset(pos, 0f),
-                end = Offset(pos, boardPx),
-                strokeWidth = thickStroke
-            )
-            drawLine(
-                color = SudokuColors.ThickGridLine,
-                start = Offset(0f, pos),
-                end = Offset(boardPx, pos),
-                strokeWidth = thickStroke
-            )
+            if (i % mode.boxCols == 0) {
+                drawLine(palette.thickGridLine, Offset(pos, 0f), Offset(pos, boardPx), thickStroke)
+            }
+            if (i % mode.boxRows == 0) {
+                drawLine(palette.thickGridLine, Offset(0f, pos), Offset(boardPx, pos), thickStroke)
+            }
         }
 
         drawRect(
-            color = SudokuColors.ThickGridLine,
+            color = palette.thickGridLine,
             topLeft = Offset(thickStroke / 2f, thickStroke / 2f),
             size = Size(boardPx - thickStroke, boardPx - thickStroke),
             style = Stroke(width = thickStroke)
         )
 
-        if (selected != null) {
-            val stroke = 1.2.dp.toPx()
+        if (focusCell != null) {
+            val stroke = 1.3.dp.toPx()
             drawRect(
-                color = SudokuColors.SelectedBorder,
-                topLeft = Offset(selected.col * cellPx + stroke / 2f, selected.row * cellPx + stroke / 2f),
+                color = palette.selectedBorder,
+                topLeft = Offset(
+                    focusCell.col * cellPx + stroke / 2f,
+                    focusCell.row * cellPx + stroke / 2f
+                ),
                 size = Size(cellPx - stroke, cellPx - stroke),
                 style = Stroke(width = stroke)
             )
         }
 
+        // 3. Цифры и заметки
+        givenPaint.color = palette.givenText.toArgb()
+        playerPaint.color = palette.playerText.toArgb()
+        conflictPaint.color = palette.conflictText.toArgb()
+        notePaint.color = palette.noteText.toArgb()
+
         val mainTextSize = cellPx * 0.66f
-        val noteTextSize = cellPx * 0.28f
+        val noteTextSize = cellPx * (if (mode == GridMode.MINI_6X6) 0.28f else 0.30f)
         givenPaint.textSize = mainTextSize
         playerPaint.textSize = mainTextSize
         conflictPaint.textSize = mainTextSize
@@ -520,21 +840,25 @@ private fun SudokuBoard(
 
         val mainBaselineOffset = -(givenPaint.fontMetrics.ascent + givenPaint.fontMetrics.descent) / 2f
         val noteBaselineOffset = -(notePaint.fontMetrics.ascent + notePaint.fontMetrics.descent) / 2f
-        val subCell = cellPx / 3f
+        val noteCols = 3
+        val noteRows = if (mode == GridMode.MINI_6X6) 2 else 3
+        val subCellW = cellPx / noteCols
+        val subCellH = cellPx / noteRows
 
         drawIntoCanvas { canvas ->
             val native = canvas.nativeCanvas
-            for (r in 0 until 9) {
-                for (c in 0 until 9) {
-                    val idx = r * 9 + c
-                    val value = state.values[idx]
+            for (r in 0 until n) {
+                for (c in 0 until n) {
+                    val idx = r * n + c
+                    val value = state.values.getOrElse(idx) { 0 }
                     val left = c * cellPx
                     val top = r * cellPx
 
-                    if (value in 1..9) {
+                    if (value in 1..n) {
+                        val isBad = idx in state.conflicts || idx in state.wrongCells
                         val paint = when {
-                            idx in state.conflicts -> conflictPaint
-                            state.givens[idx] != 0 -> givenPaint
+                            isBad -> conflictPaint
+                            state.givens.getOrElse(idx) { 0 } != 0 -> givenPaint
                             else -> playerPaint
                         }
                         native.drawText(
@@ -544,14 +868,14 @@ private fun SudokuBoard(
                             paint
                         )
                     } else {
-                        val mask = state.notes[idx]
+                        val mask = state.notes.getOrElse(idx) { 0 }
                         if (mask != 0) {
-                            for (d in 1..9) {
+                            for (d in 1..n) {
                                 if ((mask and (1 shl (d - 1))) != 0) {
-                                    val nr = (d - 1) / 3
-                                    val nc = (d - 1) % 3
-                                    val cx = left + nc * subCell + subCell / 2f
-                                    val cy = top + nr * subCell + subCell / 2f + noteBaselineOffset
+                                    val nr = (d - 1) / noteCols
+                                    val nc = (d - 1) % noteCols
+                                    val cx = left + nc * subCellW + subCellW / 2f
+                                    val cy = top + nr * subCellH + subCellH / 2f + noteBaselineOffset
                                     native.drawText(d.toString(), cx, cy, notePaint)
                                 }
                             }
@@ -563,159 +887,32 @@ private fun SudokuBoard(
     }
 }
 
-private fun offsetToCellClamped(offset: Offset, size: IntSize): CellPos {
-    val cellW = (size.width / 9f).coerceAtLeast(1f)
-    val cellH = (size.height / 9f).coerceAtLeast(1f)
-    val col = (offset.x / cellW).toInt().coerceIn(0, 8)
-    val row = (offset.y / cellH).toInt().coerceIn(0, 8)
+private fun offsetToCellClamped(offset: Offset, size: IntSize, gridSize: Int): CellPos {
+    val cellW = (size.width / gridSize.toFloat()).coerceAtLeast(1f)
+    val cellH = (size.height / gridSize.toFloat()).coerceAtLeast(1f)
+    val col = (offset.x / cellW).toInt().coerceIn(0, gridSize - 1)
+    val row = (offset.y / cellH).toInt().coerceIn(0, gridSize - 1)
     return CellPos(row = row, col = col)
 }
 
 @Composable
-private fun NumberPickerOverlay(
-    isNotesMode: Boolean,
-    digitCounts: List<Int>,
-    onDigitClick: (Int) -> Unit,
-    onToggleNotes: () -> Unit,
-    onEraseClick: () -> Unit,
-    onCloseClick: () -> Unit
-) {
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.78f))
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onCloseClick
-            ),
-        contentAlignment = Alignment.Center
-    ) {
-        Column(
-            modifier = Modifier
-                .clip(RoundedCornerShape(18.dp))
-                .background(SudokuColors.SurfaceCard.copy(alpha = 0.96f))
-                .border(1.dp, SudokuColors.CardBorder, RoundedCornerShape(18.dp))
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = {}
-                )
-                .padding(horizontal = 10.dp, vertical = 8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(5.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(
-                        if (isNotesMode) SudokuColors.SurfaceButtonActive
-                        else SudokuColors.SurfaceButton
-                    )
-                    .clickable(onClick = onToggleNotes)
-                    .padding(horizontal = 8.dp, vertical = 2.dp)
-            ) {
-                Text(
-                    text = if (isNotesMode) "Заметки: ВКЛ" else "Ввод цифры",
-                    fontSize = 10.sp,
-                    color = if (isNotesMode) SudokuColors.PlayerText else SudokuColors.MutedText,
-                    fontWeight = FontWeight.Medium
-                )
-            }
-
-            for (row in 0 until 3) {
-                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    for (col in 0 until 3) {
-                        val digit = row * 3 + col + 1
-                        val isCompleted = digitCounts.getOrElse(digit) { 0 } >= 9
-                        Box(
-                            modifier = Modifier
-                                .size(32.dp)
-                                .alpha(if (isCompleted) 0.28f else 1f)
-                                .clip(RoundedCornerShape(9.dp))
-                                .background(SudokuColors.SurfaceButton)
-                                .border(
-                                    width = 0.8.dp,
-                                    color = SudokuColors.CardBorder,
-                                    shape = RoundedCornerShape(9.dp)
-                                )
-                                .clickable { onDigitClick(digit) },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = digit.toString(),
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = if (isNotesMode) SudokuColors.NoteText else SudokuColors.PlayerText
-                            )
-                        }
-                    }
-                }
-            }
-
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.padding(top = 2.dp)
-            ) {
-                PickerActionButton(
-                    icon = Icons.AutoMirrored.Rounded.Backspace,
-                    label = "Стереть",
-                    tint = SudokuColors.ConflictText,
-                    onClick = onEraseClick
-                )
-                PickerActionButton(
-                    icon = Icons.Rounded.Close,
-                    label = "Закрыть",
-                    tint = SudokuColors.MutedText,
-                    onClick = onCloseClick
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun PickerActionButton(
-    icon: ImageVector,
-    label: String,
-    tint: Color,
-    onClick: () -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .height(26.dp)
-            .clip(RoundedCornerShape(13.dp))
-            .background(SudokuColors.SurfaceButton)
-            .border(0.8.dp, SudokuColors.CardBorder, RoundedCornerShape(13.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = label,
-            tint = tint,
-            modifier = Modifier.size(12.dp)
-        )
-        Text(
-            text = label,
-            fontSize = 10.sp,
-            color = SudokuColors.GivenText
-        )
-    }
-}
-
-@Composable
 private fun MenuOverlay(
-    currentDifficulty: Difficulty,
+    state: GameUiState,
+    palette: SudokuPalette,
+    onStartDaily: () -> Unit,
     onSelectDifficulty: (Difficulty) -> Unit,
+    onSwitchGridMode: (GridMode) -> Unit,
+    onToggleLives: () -> Unit,
+    onToggleTheme: () -> Unit,
+    onToggleKeepAwake: () -> Unit,
+    onAutoNotes: () -> Unit,
+    onHintClick: () -> Unit,
     onClose: () -> Unit
 ) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.90f))
+            .background(Color.Black.copy(alpha = 0.94f))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -725,51 +922,130 @@ private fun MenuOverlay(
     ) {
         Column(
             modifier = Modifier
-                .fillMaxWidth(0.76f)
+                .fillMaxWidth(0.78f)
+                .verticalScroll(rememberScrollState())
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     onClick = {}
-                ),
+                )
+                .padding(vertical = 26.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            verticalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             Text(
-                text = "Новая игра",
+                text = "Меню",
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = SudokuColors.GivenText
+                color = palette.chromeText
             )
 
-            Difficulty.entries.forEach { diff ->
-                val isCurrent = diff == currentDifficulty
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(30.dp)
-                        .clip(RoundedCornerShape(15.dp))
-                        .background(
-                            if (isCurrent) SudokuColors.SurfaceButtonActive
-                            else SudokuColors.SurfaceButton
-                        )
-                        .border(
-                            width = 1.dp,
-                            color = if (isCurrent) SudokuColors.PlayerText else SudokuColors.CardBorder,
-                            shape = RoundedCornerShape(15.dp)
-                        )
-                        .clickable { onSelectDifficulty(diff) },
-                    contentAlignment = Alignment.Center
+            // Судоку дня + серия
+            val dailyLabel = if (state.dailyCompletedToday) {
+                "Судоку дня ✓ (${state.dailyStreak} дн.)"
+            } else if (state.dailyStreak > 0) {
+                "Судоку дня • ${state.dailyStreak} дн."
+            } else {
+                "Судоку дня (9×9)"
+            }
+            MenuPillButton(
+                text = dailyLabel,
+                palette = palette,
+                borderColor = if (state.dailyCompletedToday) palette.emerald else palette.gold,
+                textColor = if (state.dailyCompletedToday) palette.emerald else palette.gold,
+                onClick = onStartDaily
+            )
+
+            // Инструменты для текущей партии
+            if (!state.isWon && !state.isGameOver && !state.isGenerating) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
-                    Text(
-                        text = diff.label,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = if (isCurrent) SudokuColors.PlayerText else SudokuColors.GivenText
-                    )
+                    Box(modifier = Modifier.weight(1f)) {
+                        MenuPillButton(
+                            text = "Подсказка",
+                            palette = palette,
+                            borderColor = palette.chromeBorder,
+                            textColor = palette.chromeText,
+                            onClick = onHintClick
+                        )
+                    }
+                    Box(modifier = Modifier.weight(1f)) {
+                        MenuPillButton(
+                            text = "Автозаметки",
+                            palette = palette,
+                            borderColor = palette.chromeBorder,
+                            textColor = palette.chromeAccent,
+                            onClick = onAutoNotes
+                        )
+                    }
                 }
             }
 
+            // Переключатель 9×9 / 6×6
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                GridMode.entries.forEach { mode ->
+                    val selected = mode == state.gridMode
+                    Box(modifier = Modifier.weight(1f)) {
+                        MenuPillButton(
+                            text = "Поле ${mode.label}",
+                            palette = palette,
+                            filled = selected,
+                            borderColor = if (selected) palette.chromeAccent else palette.chromeBorder,
+                            textColor = if (selected) Color.White else palette.chromeText,
+                            onClick = { onSwitchGridMode(mode) }
+                        )
+                    }
+                }
+            }
+
+            // Настройки: Жизни, Тема, Экран
+            MenuPillButton(
+                text = if (state.isLivesMode) "Режим: 3 жизни" else "Режим: Без жизней",
+                palette = palette,
+                borderColor = if (state.isLivesMode) palette.dangerRed.copy(alpha = 0.7f) else palette.chromeBorder,
+                textColor = if (state.isLivesMode) palette.dangerRed else palette.chromeText,
+                onClick = onToggleLives
+            )
+
+            MenuPillButton(
+                text = "Стиль: ${state.boardTheme.label}",
+                palette = palette,
+                borderColor = palette.chromeBorder,
+                textColor = palette.chromeAccent,
+                onClick = onToggleTheme
+            )
+
+            MenuPillButton(
+                text = if (state.keepScreenOn) "Не гасить экран: ВКЛ" else "Не гасить экран: ВЫКЛ",
+                palette = palette,
+                borderColor = palette.chromeBorder,
+                textColor = palette.chromeMuted,
+                onClick = onToggleKeepAwake
+            )
+
             Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = "Новая игра (${state.gridMode.label})",
+                fontSize = 10.sp,
+                color = palette.chromeMuted
+            )
+
+            Difficulty.entries.forEach { diff ->
+                val isCurrent = diff == state.difficulty && !state.isDailyPuzzle
+                MenuPillButton(
+                    text = diff.label,
+                    palette = palette,
+                    filled = isCurrent,
+                    borderColor = if (isCurrent) palette.chromeAccent else palette.chromeBorder,
+                    textColor = if (isCurrent) Color.White else palette.chromeText,
+                    onClick = { onSelectDifficulty(diff) }
+                )
+            }
 
             Box(
                 modifier = Modifier
@@ -780,7 +1056,7 @@ private fun MenuOverlay(
                 Text(
                     text = "Продолжить",
                     fontSize = 11.sp,
-                    color = SudokuColors.MutedText
+                    color = palette.chromeMuted
                 )
             }
         }
@@ -788,9 +1064,93 @@ private fun MenuOverlay(
 }
 
 @Composable
+private fun MenuPillButton(
+    text: String,
+    palette: SudokuPalette,
+    filled: Boolean = false,
+    borderColor: Color,
+    textColor: Color,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(27.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (filled) palette.chromeActive else palette.chromeSurface)
+            .border(0.9.dp, borderColor, RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 6.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = text,
+            fontSize = 10.5.sp,
+            fontWeight = FontWeight.Medium,
+            color = textColor,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun GameOverOverlay(
+    palette: SudokuPalette,
+    onContinueNoLives: () -> Unit,
+    onNewGameClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.90f)),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth(0.78f)
+                .clip(RoundedCornerShape(20.dp))
+                .background(palette.chromeSurface)
+                .border(1.dp, palette.dangerRed.copy(alpha = 0.6f), RoundedCornerShape(20.dp))
+                .padding(horizontal = 12.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(
+                painter = painterResource(id = R.drawable.ic_heart),
+                contentDescription = null,
+                tint = palette.dangerRed,
+                modifier = Modifier.size(20.dp)
+            )
+            Text(
+                text = "Жизни закончились",
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = palette.chromeText,
+                textAlign = TextAlign.Center
+            )
+            MenuPillButton(
+                text = "Продолжить без жизней",
+                palette = palette,
+                filled = true,
+                borderColor = palette.chromeAccent,
+                textColor = Color.White,
+                onClick = onContinueNoLives
+            )
+            MenuPillButton(
+                text = "Новая игра",
+                palette = palette,
+                borderColor = palette.chromeBorder,
+                textColor = palette.chromeMuted,
+                onClick = onNewGameClick
+            )
+        }
+    }
+}
+
+@Composable
 private fun VictoryOverlay(
-    elapsedSeconds: Long,
-    difficulty: Difficulty,
+    state: GameUiState,
+    palette: SudokuPalette,
     onNewGameClick: () -> Unit
 ) {
     Box(
@@ -803,55 +1163,65 @@ private fun VictoryOverlay(
             modifier = Modifier
                 .fillMaxWidth(0.78f)
                 .clip(RoundedCornerShape(20.dp))
-                .background(SudokuColors.SurfaceCard)
-                .border(1.dp, SudokuColors.CardBorder, RoundedCornerShape(20.dp))
-                .padding(horizontal = 14.dp, vertical = 14.dp),
+                .background(palette.chromeSurface)
+                .border(1.dp, palette.chromeBorder, RoundedCornerShape(20.dp))
+                .padding(horizontal = 12.dp, vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            verticalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             Icon(
-                imageVector = Icons.Rounded.EmojiEvents,
+                painter = painterResource(id = R.drawable.ic_trophy),
                 contentDescription = "Победа",
-                tint = SudokuColors.AccentGold,
-                modifier = Modifier.size(24.dp)
+                tint = palette.gold,
+                modifier = Modifier.size(22.dp)
             )
             Text(
-                text = "Судоку решено!",
-                fontSize = 14.sp,
+                text = when {
+                    state.isDailyPuzzle -> "Судоку дня решено!"
+                    state.isNewRecord -> "Новый рекорд!"
+                    else -> "Судоку решено!"
+                },
+                fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = SudokuColors.GivenText,
+                color = palette.chromeText,
                 textAlign = TextAlign.Center
             )
             Text(
-                text = "${difficulty.label} • ${formatTime(elapsedSeconds)}",
-                fontSize = 12.sp,
-                color = SudokuColors.PlayerText,
+                text = "${state.gridMode.label} • ${state.difficulty.label} • ${formatTime(state.elapsedSeconds)}",
+                fontSize = 10.5.sp,
+                color = palette.chromeAccent,
                 style = TextStyle(fontFeatureSettings = "tnum")
             )
+            if (state.isDailyPuzzle && state.dailyStreak > 0) {
+                Text(
+                    text = "Серия дней: ${state.dailyStreak}",
+                    fontSize = 10.sp,
+                    color = palette.gold
+                )
+            } else if (state.bestTimeSeconds != null) {
+                Text(
+                    text = "Лучшее: ${formatTime(state.bestTimeSeconds)}",
+                    fontSize = 10.sp,
+                    color = palette.chromeMuted,
+                    style = TextStyle(fontFeatureSettings = "tnum")
+                )
+            }
             Spacer(modifier = Modifier.height(2.dp))
-            Row(
+            Box(
                 modifier = Modifier
-                    .height(32.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(SudokuColors.SurfaceButtonActive)
-                    .border(1.dp, SudokuColors.PlayerText, RoundedCornerShape(16.dp))
+                    .height(28.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(palette.chromeActive)
+                    .border(1.dp, palette.chromeAccent, RoundedCornerShape(14.dp))
                     .clickable(onClick = onNewGameClick)
                     .padding(horizontal = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center
+                contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Refresh,
-                    contentDescription = null,
-                    tint = SudokuColors.PlayerText,
-                    modifier = Modifier.size(14.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
                 Text(
                     text = "Новая игра",
-                    fontSize = 12.sp,
+                    fontSize = 11.sp,
                     fontWeight = FontWeight.Medium,
-                    color = SudokuColors.GivenText
+                    color = Color.White
                 )
             }
         }
