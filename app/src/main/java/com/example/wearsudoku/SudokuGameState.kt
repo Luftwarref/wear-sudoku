@@ -33,13 +33,11 @@ data class GameUiState(
     val values: List<Int> = List(81) { 0 },
     val notes: List<Int> = List(81) { 0 },
     val conflicts: Set<Int> = emptySet(),
-    val wrongCells: Set<Int> = emptySet(), // Неверные клетки (в режиме с жизнями)
+    val wrongCells: Set<Int> = emptySet(),
     val completedDigits: Set<Int> = emptySet(),
     val digitCounts: List<Int> = List(10) { 0 },
     val selectedCell: CellPos? = null,
     val hoveredCell: CellPos? = null,
-    val activeDigit: Int? = 1,
-    val isEraseBrush: Boolean = false,
     val isNotesMode: Boolean = false,
     val isLivesMode: Boolean = true,
     val mistakes: Int = 0,
@@ -85,7 +83,6 @@ class SudokuStorage(context: Context) {
             .putBoolean(KEY_GAME_OVER, state.isGameOver)
             .putBoolean(KEY_KEEP_SCREEN_ON, state.keepScreenOn)
             .putBoolean(KEY_IS_DAILY, state.isDailyPuzzle)
-            .putInt(KEY_ACTIVE_DIGIT, state.activeDigit ?: 0)
             .putString(KEY_UNDO, undoSerialized)
             .apply()
     }
@@ -164,8 +161,6 @@ class SudokuStorage(context: Context) {
         val isGameOver = prefs.getBoolean(KEY_GAME_OVER, false) && isLivesMode
         val keepScreenOn = prefs.getBoolean(KEY_KEEP_SCREEN_ON, true)
         val isDaily = prefs.getBoolean(KEY_IS_DAILY, false)
-        val activeDigitRaw = prefs.getInt(KEY_ACTIVE_DIGIT, 1)
-        val activeDigit = if (activeDigitRaw in 1..mode.size) activeDigitRaw else null
 
         val undoList = parseUndoStack(prefs.getString(KEY_UNDO, null), expected)
         val conflicts = SudokuEngine.findConflicts(values, mode)
@@ -184,7 +179,6 @@ class SudokuStorage(context: Context) {
             wrongCells = wrongCells,
             digitCounts = counts,
             completedDigits = completed,
-            activeDigit = activeDigit,
             isNotesMode = isNotesMode,
             isLivesMode = isLivesMode,
             mistakes = mistakes,
@@ -257,7 +251,6 @@ class SudokuStorage(context: Context) {
         private const val KEY_GAME_OVER = "game_over"
         private const val KEY_KEEP_SCREEN_ON = "keep_screen_on"
         private const val KEY_IS_DAILY = "is_daily"
-        private const val KEY_ACTIVE_DIGIT = "active_digit"
         private const val KEY_UNDO = "undo_stack"
         private const val KEY_BEST_PREFIX = "best_time_"
         private const val KEY_DAILY_LAST_DAY = "daily_last_day"
@@ -375,7 +368,6 @@ class SudokuController(
 
             val counts = computeDigitCounts(puzzle.givens, gridMode.size)
             val completed = computeCompletedDigits(puzzle.givens, emptySet(), gridMode.size)
-            val initialDigit = (1..gridMode.size).firstOrNull { it !in completed } ?: 1
 
             val newState = GameUiState(
                 gridMode = gridMode,
@@ -389,8 +381,6 @@ class SudokuController(
                 completedDigits = completed,
                 selectedCell = null,
                 hoveredCell = null,
-                activeDigit = initialDigit,
-                isEraseBrush = false,
                 isNotesMode = false,
                 isLivesMode = livesMode,
                 mistakes = 0,
@@ -454,18 +444,6 @@ class SudokuController(
         storage.savePrefsOnly(uiState.boardTheme, uiState.isLivesMode, next)
     }
 
-    fun fillAutoNotes() {
-        if (uiState.isWon || uiState.isGameOver || uiState.isGenerating) return
-        pushUndoSnapshot()
-        val autoNotes = SudokuEngine.computeAutoNotes(uiState.values, uiState.gridMode)
-        uiState = uiState.copy(
-            notes = autoNotes,
-            isMenuOpen = false,
-            canUndo = undoStack.isNotEmpty()
-        )
-        persistNow()
-    }
-
     fun openMenu() {
         uiState = uiState.copy(isMenuOpen = true, hoveredCell = null)
     }
@@ -476,60 +454,12 @@ class SudokuController(
 
     fun toggleNotesMode() {
         val next = !uiState.isNotesMode
-        uiState = uiState.copy(isNotesMode = next, isEraseBrush = false)
+        uiState = uiState.copy(isNotesMode = next)
         persistNow()
     }
 
-    fun onDigitButtonClick(digit: Int) {
-        val maxD = uiState.gridMode.size
-        if (digit !in 1..maxD || uiState.isWon || uiState.isGameOver || uiState.isGenerating) return
-
-        val sel = uiState.selectedCell
-        if (uiState.activeDigit == null && !uiState.isEraseBrush && sel != null) {
-            val idx = sel.index(maxD)
-            if (uiState.givens[idx] == 0) {
-                applyDigitToCell(sel, digit)
-                return
-            }
-        }
-
-        val nextActive = if (uiState.activeDigit == digit && !uiState.isEraseBrush) null else digit
-        uiState = uiState.copy(
-            activeDigit = nextActive,
-            isEraseBrush = false
-        )
-        persistNow()
-    }
-
-    fun stepActiveDigit(delta: Int) {
-        if (uiState.isWon || uiState.isGameOver || uiState.isGenerating || uiState.isMenuOpen) return
-        val maxD = uiState.gridMode.size
-        val current = uiState.activeDigit ?: if (delta > 0) 0 else maxD + 1
-        val next = ((current - 1 + delta).mod(maxD)) + 1
-        uiState = uiState.copy(
-            activeDigit = next,
-            isEraseBrush = false
-        )
-    }
-
-    fun onEraseButtonClick() {
-        if (uiState.isWon || uiState.isGameOver || uiState.isGenerating) return
-        val maxD = uiState.gridMode.size
-        val sel = uiState.selectedCell
-        if (sel != null && !uiState.isEraseBrush) {
-            val idx = sel.index(maxD)
-            if (uiState.givens[idx] == 0 && (uiState.values[idx] != 0 || uiState.notes[idx] != 0)) {
-                eraseCell(sel)
-                return
-            }
-        }
-        val nextErase = !uiState.isEraseBrush
-        uiState = uiState.copy(
-            isEraseBrush = nextErase,
-            activeDigit = if (nextErase) null else uiState.activeDigit
-        )
-    }
-
+    // Классический и предсказуемый ввод «Сначала клетка → потом цифра»:
+    // тап по клетке ТОЛЬКО выделяет её и подсвечивает строку/столбец/блок и совпадения.
     fun hoverCell(cell: CellPos?) {
         if (uiState.isWon || uiState.isGameOver || uiState.isGenerating) return
         if (uiState.hoveredCell != cell) {
@@ -539,35 +469,31 @@ class SudokuController(
 
     fun releaseOnCell(cell: CellPos) {
         if (uiState.isWon || uiState.isGameOver || uiState.isGenerating) return
-        val n = uiState.gridMode.size
-        val idx = cell.index(n)
-        val isGiven = uiState.givens[idx] != 0
+        uiState = uiState.copy(
+            selectedCell = cell,
+            hoveredCell = null
+        )
+    }
 
-        if (isGiven) {
-            val givenDigit = uiState.givens[idx]
-            uiState = uiState.copy(
-                selectedCell = cell,
-                hoveredCell = null,
-                activeDigit = givenDigit,
-                isEraseBrush = false
-            )
-            return
+    // Ввод цифры в выбранную клетку с нижней ленты
+    fun onDigitClick(digit: Int) {
+        val maxD = uiState.gridMode.size
+        if (digit !in 1..maxD || uiState.isWon || uiState.isGameOver || uiState.isGenerating) return
+        val cell = uiState.selectedCell ?: return
+        val idx = cell.index(maxD)
+        if (uiState.givens[idx] != 0) return
+
+        if (uiState.isNotesMode) {
+            toggleNoteAt(idx, digit)
+        } else {
+            placeDigitAt(cell, digit, toggleOffIfSame = true, countMistake = true)
         }
+    }
 
-        if (uiState.isEraseBrush) {
-            uiState = uiState.copy(selectedCell = cell, hoveredCell = null)
-            eraseCell(cell)
-            return
-        }
-
-        val brushDigit = uiState.activeDigit
-        if (brushDigit != null) {
-            uiState = uiState.copy(selectedCell = cell, hoveredCell = null)
-            applyDigitToCell(cell, brushDigit)
-            return
-        }
-
-        uiState = uiState.copy(selectedCell = cell, hoveredCell = null)
+    fun onEraseClick() {
+        if (uiState.isWon || uiState.isGameOver || uiState.isGenerating) return
+        val cell = uiState.selectedCell ?: return
+        eraseCell(cell)
     }
 
     fun applyHint() {
@@ -591,9 +517,7 @@ class SudokuController(
         val correctDigit = s.solution[targetIndex]
         uiState = uiState.copy(
             selectedCell = cell,
-            isMenuOpen = false,
-            isEraseBrush = false,
-            activeDigit = correctDigit
+            isMenuOpen = false
         )
         placeDigitAt(cell, correctDigit, toggleOffIfSame = false, countMistake = false)
     }
@@ -632,14 +556,6 @@ class SudokuController(
         storage.save(uiState, undoStack.toList())
     }
 
-    private fun applyDigitToCell(cell: CellPos, digit: Int) {
-        if (uiState.isNotesMode) {
-            toggleNoteAt(cell.index(uiState.gridMode.size), digit)
-        } else {
-            placeDigitAt(cell, digit, toggleOffIfSame = true, countMistake = true)
-        }
-    }
-
     private fun placeDigitAt(
         cell: CellPos,
         digit: Int,
@@ -663,7 +579,6 @@ class SudokuController(
         nextValues[idx] = digit
         nextNotes[idx] = 0
 
-        // Очищаем заметки с этой цифрой по строке, столбцу и блоку (если ход не ошибочный в режиме жизней)
         val isMistake = countMistake && uiState.isLivesMode && digit != uiState.solution[idx]
         if (!isMistake) {
             val clearMask = (1 shl (digit - 1)).inv()

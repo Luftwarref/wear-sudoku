@@ -76,7 +76,6 @@ object SudokuEngine {
         val n = mode.size
         val conflicts = HashSet<Int>()
 
-        // Строки
         for (r in 0 until n) {
             val seen = IntArray(n + 1) { -1 }
             for (c in 0 until n) {
@@ -94,7 +93,6 @@ object SudokuEngine {
             }
         }
 
-        // Столбцы
         for (c in 0 until n) {
             val seen = IntArray(n + 1) { -1 }
             for (r in 0 until n) {
@@ -112,7 +110,6 @@ object SudokuEngine {
             }
         }
 
-        // Блоки (3×3 для 9×9 или 2×3 для 6×6)
         val boxRowsCount = n / mode.boxRows
         val boxColsCount = n / mode.boxCols
         for (br in 0 until boxRowsCount) {
@@ -139,38 +136,6 @@ object SudokuEngine {
         }
 
         return conflicts
-    }
-
-    fun computeAutoNotes(values: List<Int>, mode: GridMode): List<Int> {
-        val n = mode.size
-        val rowMask = IntArray(n)
-        val colMask = IntArray(n)
-        val boxMask = IntArray(n)
-
-        for (i in 0 until mode.totalCells) {
-            val v = values[i]
-            if (v in 1..n) {
-                val r = i / n
-                val c = i % n
-                val b = mode.boxIndex(r, c)
-                val bit = 1 shl (v - 1)
-                rowMask[r] = rowMask[r] or bit
-                colMask[c] = colMask[c] or bit
-                boxMask[b] = boxMask[b] or bit
-            }
-        }
-
-        return List(mode.totalCells) { idx ->
-            if (values[idx] != 0) {
-                0
-            } else {
-                val r = idx / n
-                val c = idx % n
-                val b = mode.boxIndex(r, c)
-                val used = rowMask[r] or colMask[c] or boxMask[b]
-                mode.allDigitsMask and used.inv()
-            }
-        }
     }
 
     private fun generateFullBoard(mode: GridMode, random: Random): IntArray {
