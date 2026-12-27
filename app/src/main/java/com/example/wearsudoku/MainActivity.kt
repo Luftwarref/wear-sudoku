@@ -374,8 +374,11 @@ fun SudokuWearApp() {
                             palette = palette,
                             size = keySize,
                             onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                controller.onDigitClick(digit)
+                                val isWrong = controller.onDigitClick(digit)
+                                haptic.performHapticFeedback(
+                                    if (isWrong) HapticFeedbackType.LongPress
+                                    else HapticFeedbackType.TextHandleMove
+                                )
                             }
                         )
                     }
@@ -1065,6 +1068,11 @@ private fun MenuOverlay(
                     color = palette.chromeText
                 )
             }
+            Text(
+                text = "v3.1",
+                fontSize = 9.sp,
+                color = palette.chromeMuted.copy(alpha = 0.55f)
+            )
         }
     }
 }
@@ -1158,7 +1166,12 @@ private fun GameOverOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.92f)),
+            .background(Color.Black.copy(alpha = 0.92f))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {}
+            ),
         contentAlignment = Alignment.Center
     ) {
         Column(
@@ -1212,7 +1225,12 @@ private fun VictoryOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.90f)),
+            .background(Color.Black.copy(alpha = 0.90f))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {}
+            ),
         contentAlignment = Alignment.Center
     ) {
         Column(

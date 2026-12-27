@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
@@ -164,7 +165,7 @@ class SudokuStorage(context: Context) {
 
         val undoList = parseUndoStack(prefs.getString(KEY_UNDO, null), expected)
         val conflicts = SudokuEngine.findConflicts(values, mode)
-        val wrongCells = computeWrongCells(values, solution, isLivesMode)
+        val wrongCells = computeWrongCells(values, solution)
         val counts = computeDigitCounts(values, mode.size)
         val completed = computeCompletedDigits(values, conflicts + wrongCells, mode.size)
         val (dailyDone, streak) = getDailyStatus()
@@ -266,8 +267,7 @@ private fun computeDigitCounts(values: List<Int>, maxDigit: Int): List<Int> {
     return counts.toList()
 }
 
-private fun computeWrongCells(values: List<Int>, solution: List<Int>, isLivesMode: Boolean): Set<Int> {
-    if (!isLivesMode) return emptySet()
+private fun computeWrongCells(values: List<Int>, solution: List<Int>): Set<Int> {
     val wrong = HashSet<Int>()
     for (i in values.indices) {
         val v = values[i]
@@ -303,6 +303,7 @@ class SudokuController(
 ) {
     private val undoStack = ArrayDeque<BoardSnapshot>()
     private val maxUndoDepth = 100
+    private var generationJob: Job? = null
 
     var uiState by mutableStateOf(GameUiState(isGenerating = true))
         private set
@@ -349,7 +350,8 @@ class SudokuController(
             canUndo = false
         )
 
-        scope.launch {
+        generationJob?.cancel()
+        generationJob = scope.launch {
             val puzzle = withContext(Dispatchers.Default) {
                 val rng = if (isDaily) {
                     val today = LocalDate.now()
@@ -416,7 +418,7 @@ class SudokuController(
 
     fun toggleLivesMode() {
         val next = !uiState.isLivesMode
-        val wrong = computeWrongCells(uiState.values, uiState.solution, next)
+        val wrong = computeWrongCells(uiState.values, uiState.solution)
         val completed = computeCompletedDigits(uiState.values, uiState.conflicts + wrong, uiState.gridMode.size)
         uiState = uiState.copy(
             isLivesMode = next,
@@ -429,10 +431,13 @@ class SudokuController(
     }
 
     fun continueWithoutLives() {
+        val wrong = computeWrongCells(uiState.values, uiState.solution)
+        val completed = computeCompletedDigits(uiState.values, uiState.conflicts + wrong, uiState.gridMode.size)
         uiState = uiState.copy(
             isLivesMode = false,
             isGameOver = false,
-            wrongCells = emptySet()
+            wrongCells = wrong,
+            completedDigits = completed
         )
         storage.savePrefsOnly(uiState.boardTheme, false, uiState.keepScreenOn)
         persistNow()
@@ -475,16 +480,17 @@ class SudokuController(
         )
     }
 
-    // Ввод цифры в выбранную клетку с нижней ленты
-    fun onDigitClick(digit: Int) {
+    // Ввод цифры в выбранную клетку с нижней ленты. Возвращает true, если цифра неверна по решению.
+    fun onDigitClick(digit: Int): Boolean {
         val maxD = uiState.gridMode.size
-        if (digit !in 1..maxD || uiState.isWon || uiState.isGameOver || uiState.isGenerating) return
-        val cell = uiState.selectedCell ?: return
+        if (digit !in 1..maxD || uiState.isWon || uiState.isGameOver || uiState.isGenerating) return false
+        val cell = uiState.selectedCell ?: return false
         val idx = cell.index(maxD)
-        if (uiState.givens[idx] != 0) return
+        if (uiState.givens[idx] != 0) return false
 
-        if (uiState.isNotesMode) {
+        return if (uiState.isNotesMode) {
             toggleNoteAt(idx, digit)
+            false
         } else {
             placeDigitAt(cell, digit, toggleOffIfSame = true, countMistake = true)
         }
@@ -527,7 +533,7 @@ class SudokuController(
         val prev = undoStack.removeLast()
         val mode = uiState.gridMode
         val conflicts = SudokuEngine.findConflicts(prev.values, mode)
-        val wrongCells = computeWrongCells(prev.values, uiState.solution, uiState.isLivesMode)
+        val wrongCells = computeWrongCells(prev.values, uiState.solution)
         val updated = uiState.copy(
             values = prev.values,
             notes = prev.notes,
@@ -561,7 +567,7 @@ class SudokuController(
         digit: Int,
         toggleOffIfSame: Boolean,
         countMistake: Boolean
-    ) {
+    ): Boolean {
         val mode = uiState.gridMode
         val n = mode.size
         val idx = cell.index(n)
@@ -569,7 +575,7 @@ class SudokuController(
 
         if (toggleOffIfSame && currentVal == digit) {
             eraseCell(cell)
-            return
+            return false
         }
 
         pushUndoSnapshot()
@@ -579,8 +585,9 @@ class SudokuController(
         nextValues[idx] = digit
         nextNotes[idx] = 0
 
-        val isMistake = countMistake && uiState.isLivesMode && digit != uiState.solution[idx]
-        if (!isMistake) {
+        val isWrongDigit = digit != uiState.solution[idx]
+        val isMistake = countMistake && uiState.isLivesMode && isWrongDigit
+        if (!isWrongDigit) {
             val clearMask = (1 shl (digit - 1)).inv()
             val row = cell.row
             val col = cell.col
@@ -604,6 +611,7 @@ class SudokuController(
 
         val nextMistakes = if (isMistake) (uiState.mistakes + 1).coerceAtMost(uiState.maxMistakes) else uiState.mistakes
         applyBoardUpdate(nextValues, nextNotes, nextMistakes)
+        return isWrongDigit
     }
 
     private fun toggleNoteAt(idx: Int, digit: Int) {
@@ -643,7 +651,7 @@ class SudokuController(
         val mode = uiState.gridMode
         val n = mode.size
         val conflicts = SudokuEngine.findConflicts(nextValues, mode)
-        val wrongCells = computeWrongCells(nextValues, uiState.solution, uiState.isLivesMode)
+        val wrongCells = computeWrongCells(nextValues, uiState.solution)
         val counts = computeDigitCounts(nextValues, n)
         val completed = computeCompletedDigits(nextValues, conflicts + wrongCells, n)
         val isComplete = nextValues.all { it in 1..n } && conflicts.isEmpty() && wrongCells.isEmpty()
