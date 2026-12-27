@@ -328,9 +328,7 @@ fun SudokuWearApp() {
         }
 
         // 3. Одна крупная прокручиваемая лента цифр снизу (1..9 + Ластик)
-        val hasEditableSelection = state.selectedCell?.let {
-            state.givens.getOrElse(it.index(state.gridMode.size)) { 1 } == 0
-        } ?: false
+        val hasEditableSelection = state.selectedCell?.let { state.isCellEditable(it) } ?: false
 
         Box(
             modifier = Modifier
@@ -1069,7 +1067,7 @@ private fun MenuOverlay(
                 )
             }
             Text(
-                text = "v3.1",
+                text = "v3.2",
                 fontSize = 9.sp,
                 color = palette.chromeMuted.copy(alpha = 0.55f)
             )

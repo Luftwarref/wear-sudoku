@@ -57,7 +57,17 @@ data class GameUiState(
     val elapsedSeconds: Long = 0L,
     val bestTimeSeconds: Long? = null,
     val canUndo: Boolean = false
-)
+) {
+    fun isCellEditable(cell: CellPos): Boolean {
+        val idx = cell.index(gridMode.size)
+        if (idx !in givens.indices) return false
+        if (givens[idx] != 0) return false
+        val current = values.getOrElse(idx) { 0 }
+        val correct = solution.getOrElse(idx) { 0 }
+        // Уже правильно решённую клетку нельзя случайно перезаписать
+        return current == 0 || current != correct
+    }
+}
 
 class SudokuStorage(context: Context) {
     private val prefs: SharedPreferences =
@@ -485,8 +495,8 @@ class SudokuController(
         val maxD = uiState.gridMode.size
         if (digit !in 1..maxD || uiState.isWon || uiState.isGameOver || uiState.isGenerating) return false
         val cell = uiState.selectedCell ?: return false
+        if (!uiState.isCellEditable(cell)) return false
         val idx = cell.index(maxD)
-        if (uiState.givens[idx] != 0) return false
 
         return if (uiState.isNotesMode) {
             toggleNoteAt(idx, digit)
@@ -610,7 +620,12 @@ class SudokuController(
         }
 
         val nextMistakes = if (isMistake) (uiState.mistakes + 1).coerceAtMost(uiState.maxMistakes) else uiState.mistakes
-        applyBoardUpdate(nextValues, nextNotes, nextMistakes)
+        applyBoardUpdate(
+            nextValues = nextValues,
+            nextNotes = nextNotes,
+            nextMistakes = nextMistakes,
+            clearSelection = !isWrongDigit
+        )
         return isWrongDigit
     }
 
@@ -631,7 +646,7 @@ class SudokuController(
     private fun eraseCell(cell: CellPos) {
         val n = uiState.gridMode.size
         val idx = cell.index(n)
-        if (uiState.givens[idx] != 0 || uiState.isWon || uiState.isGameOver) return
+        if (!uiState.isCellEditable(cell) || uiState.isWon || uiState.isGameOver) return
         if (uiState.values[idx] == 0 && uiState.notes[idx] == 0) return
 
         pushUndoSnapshot()
@@ -646,7 +661,8 @@ class SudokuController(
     private fun applyBoardUpdate(
         nextValues: List<Int>,
         nextNotes: List<Int>,
-        nextMistakes: Int
+        nextMistakes: Int,
+        clearSelection: Boolean = false
     ) {
         val mode = uiState.gridMode
         val n = mode.size
@@ -678,6 +694,7 @@ class SudokuController(
             wrongCells = wrongCells,
             digitCounts = counts,
             completedDigits = completed,
+            selectedCell = if (clearSelection) null else uiState.selectedCell,
             mistakes = nextMistakes,
             isGameOver = isGameOver,
             isWon = isComplete,
